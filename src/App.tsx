@@ -17,6 +17,8 @@ function timeLabel(date: Date) {
 
 export default function App() {
   const [backend, setBackend] = useState<BackendStatus | null>(null);
+  const [providerReady, setProviderReady] = useState(false);
+  const [databaseReady, setDatabaseReady] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
@@ -40,8 +42,8 @@ export default function App() {
       .then(setBackend)
       .catch(() => setBackend(null));
     invoke<ChatMessage[]>("get_chat_history").then(setChatMessages).catch(() => undefined);
-    invoke<{ apiKeyConfigured: boolean; setupComplete: boolean }>("get_setup_status")
-      .then(status => setShowSetup(!status.setupComplete))
+    invoke<{ apiKeyConfigured: boolean; databaseReady: boolean; setupComplete: boolean }>("get_setup_status")
+      .then(status => { setShowSetup(!status.setupComplete); setProviderReady(status.apiKeyConfigured); setDatabaseReady(status.databaseReady); })
       .catch(() => setShowSetup(true));
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
@@ -54,9 +56,12 @@ export default function App() {
     setSetupBusy(true);
     try {
       await invoke("save_gemini_api_key", { apiKey });
+      setProviderReady(true);
       setSetupSuccess("Key stored securely. Testing Gemini connection...");
       const result = await invoke<string>("test_gemini_connection");
       await invoke("complete_initial_setup");
+      setDatabaseReady(true);
+      setProviderReady(true);
       setSetupSuccess(result);
       setApiKey("");
       window.setTimeout(() => setShowSetup(false), 900);
@@ -120,14 +125,14 @@ export default function App() {
         <aside className="side-panel left-panel">
           <div className="panel-heading"><Activity size={14} /> <span>SYSTEM TELEMETRY</span><b>LIVE</b></div>
           <div className="metric"><div><span>CORE ENGINE</span><small>Desktop runtime</small></div><b className="good">READY</b></div>
-          <div className="metric"><div><span>LOCAL STORAGE</span><small>Database layer</small></div><b className="muted">PENDING</b></div>
-          <div className="metric"><div><span>AI CONNECTION</span><small>Provider gateway</small></div><b className="muted">NOT SET</b></div>
+          <div className="metric"><div><span>LOCAL STORAGE</span><small>SQLite database</small></div><b className={databaseReady ? "good" : "muted"}>{databaseReady ? "READY" : "INITIALIZING"}</b></div>
+          <div className="metric"><div><span>AI CONNECTION</span><small>Gemini provider</small></div><b className={providerReady ? "good" : "muted"}>{providerReady ? "CONFIGURED" : "NOT SET"}</b></div>
           <div className="metric"><div><span>VOICE SYSTEM</span><small>Input / output</small></div><b className="muted">OFFLINE</b></div>
           <div className="panel-divider" />
           <div className="panel-heading"><Cpu size={14} /><span>DEVICE STATUS</span></div>
           <div className="device-line"><HardDrive size={14}/><span>PLATFORM</span><b>{backend?.platform?.toUpperCase() ?? "WINDOWS"}</b></div>
           <div className="device-line"><Wifi size={14}/><span>NETWORK</span><b className="muted">UNVERIFIED</b></div>
-          <div className="device-line"><Database size={14}/><span>MEMORY DB</span><b className="muted">NOT CREATED</b></div>
+          <div className="device-line"><Database size={14}/><span>MEMORY DB</span><b className={databaseReady ? "good" : "muted"}>{databaseReady ? "ONLINE" : "PENDING"}</b></div>
         </aside>
 
         <section className="core">
@@ -182,7 +187,7 @@ export default function App() {
       <form className="command-dock" onSubmit={event => { event.preventDefault(); submit(); }}>
         <button className="mic-button" type="button" title="Voice input will be added in a later phase" disabled><Mic size={17}/></button>
         <div className="command-input"><span className="prompt-mark">›</span><input value={input} onChange={event => setInput(event.target.value)} placeholder="Message J.A.R.V.I.S..." aria-label="Command input"/><span className="input-state">AI LINK</span></div>
-        <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Submit demo command"><Send size={17}/></button>
+        <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message to JARVIS"><Send size={17}/></button>
       </form>
 
       <footer className="bottom-bar">
