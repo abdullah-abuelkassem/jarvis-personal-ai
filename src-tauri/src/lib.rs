@@ -169,7 +169,7 @@ async fn test_gemini_connection() -> Result<String, String> {
         }))
         .send()
         .await
-        .map_err(|e| format!("Could not reach Gemini. Check your internet connection: {e}"))?;
+        .map_err(|e| describe_network_error(&e))?;
     let status = response.status();
     if status.is_success() {
         Ok("Gemini connection verified successfully.".into())
@@ -215,6 +215,20 @@ fn extract_gemini_text(body: &serde_json::Value) -> String {
     parts.join("\n").trim().to_string()
 }
 
+// reqwest's Display only prints "error sending request"; the real cause
+// (DNS, TLS certificate, proxy, firewall, timeout...) is in the source chain.
+fn describe_network_error(e: &reqwest::Error) -> String {
+    use std::error::Error;
+    let mut parts = vec![e.to_string()];
+    let mut source = e.source();
+    while let Some(s) = source {
+        parts.push(s.to_string());
+        source = s.source();
+    }
+    let kind = if e.is_timeout() { "timeout" } else if e.is_connect() { "connect" } else { "request" };
+    format!("Could not reach Gemini ({kind} error). Details: {}", parts.join(" -> "))
+}
+
 async fn ask_gemini(input: &str) -> Result<String, String> {
     let api_key = read_api_key()?;
     let response = reqwest::Client::builder()
@@ -229,7 +243,7 @@ async fn ask_gemini(input: &str) -> Result<String, String> {
             "store": false
         }))
         .send().await
-        .map_err(|e| format!("Could not reach Gemini. Check your internet connection: {e}"))?;
+        .map_err(|e| describe_network_error(&e))?;
     let status = response.status();
     let body: serde_json::Value = response.json().await
         .map_err(|e| format!("Gemini returned an unreadable response: {e}"))?;
