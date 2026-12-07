@@ -23,6 +23,13 @@ npm run tauri dev
 npm run tauri build
 ```
 
+## AI model and voice
+
+- Model: `gemini-3.5-flash-lite` through the Gemini Interactions API (falls back to `gemini-flash-lite-latest` if the model name is not found). Change `GEMINI_MODELS` in `src-tauri/src/lib.rs` to use another model.
+- Startup: a synthesized power-up sound and a spoken greeting using the best British male Windows voice available. Replies are spoken too; use the speaker button next to the input to mute.
+- Custom startup sound: put your own `startup.mp3` in `public/` and rebuild. It plays instead of the synthesized sound.
+- Arabic replies use an Arabic Windows voice if one is installed (Settings > Time & language > Speech).
+
 ## Cloud build
 
 Push to `main` or manually run **Build Windows Installer** from the Actions tab. Download the `jarvis-windows-installer` artifact from the completed workflow run.

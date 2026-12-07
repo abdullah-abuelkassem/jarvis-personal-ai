@@ -1,15 +1,18 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity, AudioLines, Cpu, Database, HardDrive, ShieldCheck,
-  Signal, Wifi, Zap, CircleDot, Send, Mic, X, Minus, Square, Settings, KeyRound, Eye, EyeOff, CheckCircle2
+  Signal, Wifi, Zap, CircleDot, Send, Mic, X, Minus, Square, Settings, KeyRound, Eye, EyeOff, CheckCircle2, Volume2, VolumeX
 } from "lucide-react";
+import { audioAllowed, greetingText, playStartupSound, speak, stopSpeaking, unlockAudio, voiceSupported } from "./voice";
 
 type BackendStatus = { app: string; platform: string; ready: boolean };
 type LogItem = { time: string; text: string; tone?: "good" | "muted" };
 type ChatMessage = { role: string; content: string; createdAt?: string };
 const currentWindow = getCurrentWindow();
+const VOICE_KEY = "jarvis-voice-enabled";
+let startupStarted = false;
 
 function timeLabel(date: Date) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -31,6 +34,11 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState("");
   const [clock, setClock] = useState(() => new Date());
+  const [voiceOn, setVoiceOn] = useState(() => {
+    try { return localStorage.getItem(VOICE_KEY) !== "false"; } catch { return true; }
+  });
+  const voiceOnRef = useRef(voiceOn);
+  useEffect(() => { voiceOnRef.current = voiceOn; }, [voiceOn]);
   const [logs, setLogs] = useState<LogItem[]>([
     { time: "SYSTEM", text: "JARVIS interface initialized.", tone: "good" },
     { time: "SYSTEM", text: "Local runtime check completed.", tone: "good" },
@@ -48,6 +56,37 @@ export default function App() {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (startupStarted || !voiceOnRef.current) return;
+    startupStarted = true;
+    const cancelled = false;
+    const greet = async (withSound: boolean) => {
+      if (withSound) await playStartupSound();
+      if (cancelled || !voiceOnRef.current) return;
+      const spoken = await speak(greetingText());
+      if (!spoken) waitForGesture(() => { void speak(greetingText()); });
+    };
+    const waitForGesture = (run: () => void) => {
+      const once = async () => {
+        window.removeEventListener("pointerdown", once);
+        window.removeEventListener("keydown", once);
+        await unlockAudio();
+        if (!cancelled && voiceOnRef.current) run();
+      };
+      window.addEventListener("pointerdown", once);
+      window.addEventListener("keydown", once);
+    };
+    if (audioAllowed()) void greet(true);
+    else waitForGesture(() => { void greet(true); });
+  }, []);
+
+  const toggleVoice = () => {
+    const next = !voiceOn;
+    setVoiceOn(next);
+    try { localStorage.setItem(VOICE_KEY, String(next)); } catch { /* storage unavailable */ }
+    if (!next) stopSpeaking();
+  };
 
   const handleSetup = async () => {
     setSetupError("");
@@ -84,6 +123,7 @@ export default function App() {
     try {
       const reply = await invoke<ChatMessage>("send_chat_message", { message: value });
       setChatMessages(current => [...current, reply]);
+      if (voiceOnRef.current) void speak(reply.content);
       setLogs(current => [{ time: timeLabel(new Date()), text: "Gemini response received.", tone: "good" as const }, ...current].slice(0, 5));
     } catch (error) {
       const detail = String(error);
@@ -127,7 +167,7 @@ export default function App() {
           <div className="metric"><div><span>CORE ENGINE</span><small>Desktop runtime</small></div><b className="good">READY</b></div>
           <div className="metric"><div><span>LOCAL STORAGE</span><small>SQLite database</small></div><b className={databaseReady ? "good" : "muted"}>{databaseReady ? "READY" : "INITIALIZING"}</b></div>
           <div className="metric"><div><span>AI CONNECTION</span><small>Gemini provider</small></div><b className={providerReady ? "good" : "muted"}>{providerReady ? "CONFIGURED" : "NOT SET"}</b></div>
-          <div className="metric"><div><span>VOICE SYSTEM</span><small>Input / output</small></div><b className="muted">OFFLINE</b></div>
+          <div className="metric"><div><span>VOICE SYSTEM</span><small>Input / output</small></div><b className={voiceSupported && voiceOn ? "good" : "muted"}>{!voiceSupported ? "UNSUPPORTED" : voiceOn ? "ONLINE" : "MUTED"}</b></div>
           <div className="panel-divider" />
           <div className="panel-heading"><Cpu size={14} /><span>DEVICE STATUS</span></div>
           <div className="device-line"><HardDrive size={14}/><span>PLATFORM</span><b>{backend?.platform?.toUpperCase() ?? "WINDOWS"}</b></div>
@@ -155,7 +195,7 @@ export default function App() {
           <div className="waveform" aria-label="Decorative idle waveform">
             {Array.from({ length: 48 }, (_, i) => <span key={i} style={{ "--bar": String(7 + ((i * 13) % 24)) } as CSSProperties} />)}
           </div>
-          <div className="core-footnote"><AudioLines size={13}/> AUDIO INTERFACE NOT YET CONFIGURED</div>
+          <div className="core-footnote"><AudioLines size={13}/> {voiceOn ? "VOICE OUTPUT ACTIVE" : "VOICE OUTPUT MUTED"}</div>
           <button className="diagnostic-button" onClick={addLocalLog}><Zap size={13}/> TEST LOCAL INTERFACE</button>
         </section>
 
@@ -186,6 +226,7 @@ export default function App() {
       {chatOpen && <section className="chat-panel"><header className="chat-panel-header"><div><span className="chat-live-dot"/><b>J.A.R.V.I.S. CONVERSATION</b><small>GEMINI · LOCAL HISTORY</small></div><button type="button" onClick={() => setChatOpen(false)} aria-label="Close conversation"><X size={16}/></button></header><div className="chat-messages">{chatMessages.length === 0 && <p className="chat-empty">Your conversation starts here.</p>}{chatMessages.map((item, index) => <article className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"} key={index}><span>{item.role === "user" ? "YOU" : "J.A.R.V.I.S."}</span><p>{item.content}</p></article>)}{sending && <article className="chat-message assistant-message"><span>J.A.R.V.I.S.</span><p className="typing-indicator">Thinking<span>.</span><span>.</span><span>.</span></p></article>}{chatError && <div className="chat-error">{chatError}</div>}</div></section>}
       <form className="command-dock" onSubmit={event => { event.preventDefault(); submit(); }}>
         <button className="mic-button" type="button" title="Voice input will be added in a later phase" disabled><Mic size={17}/></button>
+        <button className="mic-button voice-toggle" type="button" onClick={toggleVoice} title={voiceOn ? "Mute JARVIS voice" : "Unmute JARVIS voice"} aria-label={voiceOn ? "Mute voice" : "Unmute voice"}>{voiceOn ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button>
         <div className="command-input"><span className="prompt-mark">›</span><input value={input} onChange={event => setInput(event.target.value)} placeholder="Message J.A.R.V.I.S..." aria-label="Command input"/><span className="input-state">AI LINK</span></div>
         <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message to JARVIS"><Send size={17}/></button>
       </form>

@@ -154,32 +154,13 @@ fn initialize_local_database(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn test_gemini_connection() -> Result<String, String> {
-    let api_key = read_api_key()?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let response = client
-        .post("https://generativelanguage.googleapis.com/v1beta/interactions")
-        .header("x-goog-api-key", api_key)
-        .json(&serde_json::json!({
-            "model": "gemini-3.8-flash",
-            "input": "Reply with exactly: JARVIS connection successful.",
-            "store": false
-        }))
-        .send()
-        .await
-        .map_err(|e| describe_network_error(&e))?;
-    let status = response.status();
-    if status.is_success() {
-        Ok("Gemini connection verified successfully.".into())
-    } else {
-        let body = response.text().await.unwrap_or_default();
-        let safe_body: String = body.chars().take(700).collect();
-        Err(format!("Gemini returned HTTP {}: {}", status.as_u16(), safe_body))
-    }
+    gemini_request(
+        serde_json::json!("Reply with exactly: JARVIS connection successful."),
+        None,
+    )
+    .await?;
+    Ok("Gemini connection verified successfully.".into())
 }
-
 
 #[tauri::command]
 fn complete_initial_setup(app: AppHandle) -> Result<(), String> {
@@ -229,32 +210,70 @@ fn describe_network_error(e: &reqwest::Error) -> String {
     format!("Could not reach Gemini ({kind} error). Details: {}", parts.join(" -> "))
 }
 
-async fn ask_gemini(input: &str) -> Result<String, String> {
+const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
+// Primary model first; "-latest" alias is only tried if the primary returns 404.
+const GEMINI_MODELS: [&str; 2] = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
+const JARVIS_SYSTEM_PROMPT: &str = "You are J.A.R.V.I.S., a calm, polished, quietly witty personal AI assistant. \
+Reply in the user's language. Keep answers concise and natural to hear spoken aloud unless the user asks for detail. \
+Reply with only your answer: never prefix it with a speaker label. \
+Be honest: do not claim to control the computer or perform actions; no desktop tools are connected yet.";
+
+fn friendly_gemini_error(status: u16, message: &str) -> String {
+    let hint = match status {
+        400 | 401 | 403 => " Check that the API key is correct and that the Gemini API is enabled for it.",
+        404 => " The model name was not found for this key.",
+        429 => " Free-tier rate limit reached. Wait a minute and try again.",
+        500..=599 => " Google's service had a temporary problem. Try again shortly.",
+        _ => "",
+    };
+    format!("Gemini HTTP {status}: {message}.{hint}")
+}
+
+async fn gemini_request(input: serde_json::Value, system: Option<&str>) -> Result<String, String> {
     let api_key = read_api_key()?;
-    let response = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(90))
-        .build().map_err(|e| e.to_string())?
-        .post("https://generativelanguage.googleapis.com/v1beta/interactions")
-        .header("x-goog-api-key", api_key)
-        .json(&serde_json::json!({
-            "model": "gemini-3.8-flash",
-            "input": input,
-            "system_instruction": "You are J.A.R.V.I.S., a helpful personal AI assistant. Reply in the user's language. Be honest: do not claim to control the computer or perform actions; no desktop tools are connected yet.",
-            "store": false
-        }))
-        .send().await
-        .map_err(|e| describe_network_error(&e))?;
-    let status = response.status();
-    let body: serde_json::Value = response.json().await
-        .map_err(|e| format!("Gemini returned an unreadable response: {e}"))?;
-    if !status.is_success() {
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut last_error = String::from("Gemini request failed.");
+    for model in GEMINI_MODELS {
+        let mut payload = serde_json::json!({ "model": model, "input": input, "store": false });
+        if let Some(instruction) = system {
+            payload["system_instruction"] = serde_json::json!(instruction);
+        }
+        let response = client
+            .post(GEMINI_URL)
+            .header("x-goog-api-key", &api_key)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| describe_network_error(&e))?;
+        let status = response.status();
+        let raw = response.text().await.map_err(|e| format!("Gemini returned an unreadable response: {e}"))?;
+        let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+        if status.is_success() {
+            let answer = extract_gemini_text(&body);
+            if answer.is_empty() { return Err("Gemini returned no text.".into()); }
+            return Ok(answer);
+        }
         let message = body.get("error").and_then(|e| e.get("message"))
-            .and_then(serde_json::Value::as_str).unwrap_or("Gemini request failed.");
-        return Err(format!("Gemini HTTP {}: {}", status.as_u16(), message));
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| raw.chars().take(300).collect());
+        last_error = friendly_gemini_error(status.as_u16(), &message);
+        if status.as_u16() != 404 { return Err(last_error); }
     }
-    let answer = extract_gemini_text(&body);
-    if answer.is_empty() { return Err("Gemini returned no text.".into()); }
-    Ok(answer)
+    Err(last_error)
+}
+
+async fn ask_gemini(history: &[(String, String)]) -> Result<String, String> {
+    let steps: Vec<serde_json::Value> = history.iter().map(|(role, content)| {
+        serde_json::json!({
+            "type": if role == "user" { "user_input" } else { "model_output" },
+            "content": [{ "type": "text", "text": content }]
+        })
+    }).collect();
+    gemini_request(serde_json::Value::Array(steps), Some(JARVIS_SYSTEM_PROMPT)).await
 }
 
 #[tauri::command]
@@ -273,7 +292,7 @@ fn get_chat_history(app: AppHandle) -> Result<Vec<ChatMessage>, String> {
 
 // SQLite work lives in plain synchronous helpers so that no rusqlite value
 // (Connection / Statement are not Send) is ever alive across an `.await`.
-fn store_user_message_and_build_transcript(app: &AppHandle, text: &str) -> Result<String, String> {
+fn store_user_message_and_load_history(app: &AppHandle, text: &str) -> Result<Vec<(String, String)>, String> {
     let connection = Connection::open(database_path(app)?).map_err(|e| e.to_string())?;
     connection.execute("INSERT OR IGNORE INTO conversations (id, title) VALUES ('main', 'JARVIS conversation')", [])
         .map_err(|e| e.to_string())?;
@@ -286,9 +305,7 @@ fn store_user_message_and_build_transcript(app: &AppHandle, text: &str) -> Resul
         .map_err(|e| e.to_string())?;
     let mut history = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     history.reverse();
-    Ok(history.iter().map(|(role, content)| {
-        format!("{}: {}", if role == "user" { "User" } else { "J.A.R.V.I.S." }, content)
-    }).collect::<Vec<_>>().join("\n"))
+    Ok(history)
 }
 
 fn store_assistant_message(app: &AppHandle, answer: &str) -> Result<(), String> {
@@ -305,8 +322,8 @@ async fn send_chat_message(app: AppHandle, message: String) -> Result<ChatMessag
     let text = message.trim().to_string();
     if text.is_empty() { return Err("Message cannot be empty.".into()); }
     if text.chars().count() > 8000 { return Err("Message is too long (maximum 8,000 characters).".into()); }
-    let transcript = store_user_message_and_build_transcript(&app, &text)?;
-    let answer = ask_gemini(&transcript).await?;
+    let history = store_user_message_and_load_history(&app, &text)?;
+    let answer = ask_gemini(&history).await?;
     store_assistant_message(&app, &answer)?;
     Ok(ChatMessage { role: "assistant".into(), content: answer, created_at: "just now".into() })
 }
