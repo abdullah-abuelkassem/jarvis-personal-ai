@@ -1,12 +1,14 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity, AudioLines, Cpu, Database, HardDrive, ShieldCheck,
-  Signal, Wifi, Zap, CircleDot, Send, Mic, X
+  Signal, Wifi, Zap, CircleDot, Send, Mic, X, Minus, Square, Settings, KeyRound, Eye, EyeOff, CheckCircle2
 } from "lucide-react";
 
 type BackendStatus = { app: string; platform: string; ready: boolean };
 type LogItem = { time: string; text: string; tone?: "good" | "muted" };
+const currentWindow = getCurrentWindow();
 
 function timeLabel(date: Date) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -14,6 +16,12 @@ function timeLabel(date: Date) {
 
 export default function App() {
   const [backend, setBackend] = useState<BackendStatus | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState("");
+  const [setupSuccess, setSetupSuccess] = useState("");
   const [input, setInput] = useState("");
   const [message, setMessage] = useState("");
   const [clock, setClock] = useState(() => new Date());
@@ -27,9 +35,31 @@ export default function App() {
     invoke<BackendStatus>("get_backend_status")
       .then(setBackend)
       .catch(() => setBackend(null));
+    invoke<{ apiKeyConfigured: boolean }>("get_setup_status")
+      .then(status => setShowSetup(!status.apiKeyConfigured))
+      .catch(() => setShowSetup(true));
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const handleSetup = async () => {
+    setSetupError("");
+    setSetupSuccess("");
+    if (!apiKey.trim()) { setSetupError("Enter your Google AI Studio API key first."); return; }
+    setSetupBusy(true);
+    try {
+      await invoke("save_gemini_api_key", { apiKey });
+      setSetupSuccess("Key stored securely. Testing Gemini connection...");
+      const result = await invoke<string>("test_gemini_connection");
+      setSetupSuccess(result);
+      setApiKey("");
+      window.setTimeout(() => setShowSetup(false), 900);
+    } catch (error) {
+      setSetupError(String(error));
+    } finally {
+      setSetupBusy(false);
+    }
+  };
 
   const submit = () => {
     const value = input.trim();
@@ -49,7 +79,8 @@ export default function App() {
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
       <div className="grid-bg" />
-      <header className="topbar">
+      {showSetup && <div className="setup-overlay"><section className="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title"><div className="setup-emblem"><KeyRound size={25}/></div><div className="setup-kicker">INITIAL CONFIGURATION / 01</div><h1 id="setup-title">Initialize J.A.R.V.I.S.</h1><p className="setup-copy">Connect your Google Gemini account. Your API key is stored in Windows Credential Manager and is never written to the project files.</p><label className="setup-label" htmlFor="gemini-key">GOOGLE GEMINI API KEY</label><div className="setup-key-field"><input id="gemini-key" type={showApiKey ? "text" : "password"} value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="Paste your API key here" autoComplete="off" spellCheck={false}/><button type="button" onClick={() => setShowApiKey(value => !value)} aria-label={showApiKey ? "Hide API key" : "Show API key"}>{showApiKey ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div>{setupError && <div className="setup-error">{setupError}</div>}{setupSuccess && <div className="setup-success"><CheckCircle2 size={15}/>{setupSuccess}</div>}<button className="setup-primary" onClick={handleSetup} disabled={setupBusy}>{setupBusy ? "VERIFYING CONNECTION..." : "SAVE KEY & TEST CONNECTION"}</button><button className="setup-secondary" onClick={() => setShowSetup(false)} disabled={setupBusy}>CONTINUE OFFLINE FOR NOW</button><div className="setup-footnote">The key stays on this Windows device. Do not share it with anyone.</div></section></div>}
+      <header className="topbar" onMouseDown={event => { if (event.button === 0 && !(event.target as HTMLElement).closest("button")) void currentWindow.startDragging(); }}>
         <div className="brand">
           <div className="brand-mark"><span>J</span><i /></div>
           <div className="brand-copy"><b>J.A.R.V.I.S.</b><small>PERSONAL AUTONOMOUS AI SYSTEM</small></div>
@@ -60,6 +91,7 @@ export default function App() {
           <b className={backend?.ready ? "status-good" : "status-wait"}>{backend?.ready ? "BACKEND ONLINE" : "CONNECTING"}</b>
         </div>
         <div className="clock">{timeLabel(clock)}<small>{clock.toLocaleDateString([], { weekday: "long", day: "2-digit", month: "long" }).toUpperCase()}</small></div>
+        <div className="window-actions" onMouseDown={event => event.stopPropagation()}><button className="window-action settings-action" title="AI setup" onClick={() => setShowSetup(true)}><Settings size={14}/></button><button className="window-action" title="Minimize" onClick={() => void currentWindow.minimize()}><Minus size={15}/></button><button className="window-action" title="Maximize / restore" onClick={() => void currentWindow.toggleMaximize()}><Square size={12}/></button><button className="window-action background-action" title="Send to background (system tray)" onClick={() => void invoke("hide_main_window")}><span className="background-glyph">⌄</span></button><button className="window-action close-action" title="Quit JARVIS" onClick={() => void invoke("quit_app")}><X size={16}/></button></div>
       </header>
 
       <div className="section-kicker"><span>01</span> SYSTEM OVERVIEW <i /> SECURE LOCAL SESSION</div>
