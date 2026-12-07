@@ -179,6 +179,113 @@ async fn test_gemini_connection() -> Result<String, String> {
     }
 }
 
+
+#[tauri::command]
+fn complete_initial_setup(app: AppHandle) -> Result<(), String> {
+    let connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
+    connection.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('setup_complete', 'true')
+         ON CONFLICT(key) DO UPDATE SET value='true', updated_at=CURRENT_TIMESTAMP",
+        [],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn extract_gemini_text(body: &serde_json::Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(steps) = body.get("steps").and_then(serde_json::Value::as_array) {
+        for step in steps {
+            if step.get("type").and_then(serde_json::Value::as_str) == Some("model_output") {
+                if let Some(items) = step.get("content").and_then(serde_json::Value::as_array) {
+                    for item in items {
+                        if let Some(value) = item.get("text").and_then(serde_json::Value::as_str) {
+                            parts.push(value.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        if let Some(value) = body.get("output_text").and_then(serde_json::Value::as_str) {
+            parts.push(value.to_string());
+        }
+    }
+    parts.join("\n").trim().to_string()
+}
+
+async fn ask_gemini(input: &str) -> Result<String, String> {
+    let api_key = read_api_key()?;
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(90))
+        .build().map_err(|e| e.to_string())?
+        .post("https://generativelanguage.googleapis.com/v1beta/interactions")
+        .header("x-goog-api-key", api_key)
+        .json(&serde_json::json!({
+            "model": "gemini-3.8-flash",
+            "input": input,
+            "system_instruction": "You are J.A.R.V.I.S., a helpful personal AI assistant. Reply in the user's language. Be honest: do not claim to control the computer or perform actions; no desktop tools are connected yet."
+        }))
+        .send().await
+        .map_err(|e| format!("Could not reach Gemini. Check your internet connection: {e}"))?;
+    let status = response.status();
+    let body: serde_json::Value = response.json().await
+        .map_err(|e| format!("Gemini returned an unreadable response: {e}"))?;
+    if !status.is_success() {
+        let message = body.get("error").and_then(|e| e.get("message"))
+            .and_then(serde_json::Value::as_str).unwrap_or("Gemini request failed.");
+        return Err(format!("Gemini HTTP {}: {}", status.as_u16(), message));
+    }
+    let answer = extract_gemini_text(&body);
+    if answer.is_empty() { return Err("Gemini returned no text.".into()); }
+    Ok(answer)
+}
+
+#[tauri::command]
+fn get_chat_history(app: AppHandle) -> Result<Vec<ChatMessage>, String> {
+    let connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
+    let mut statement = connection.prepare(
+        "SELECT role, content, created_at FROM messages WHERE conversation_id='main' ORDER BY id DESC LIMIT 60"
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map([], |row| Ok(ChatMessage {
+        role: row.get(0)?, content: row.get(1)?, created_at: row.get(2)?,
+    })).map_err(|e| e.to_string())?;
+    let mut messages = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    messages.reverse();
+    Ok(messages)
+}
+
+#[tauri::command]
+async fn send_chat_message(app: AppHandle, message: String) -> Result<ChatMessage, String> {
+    let text = message.trim();
+    if text.is_empty() { return Err("Message cannot be empty.".into()); }
+    if text.chars().count() > 8000 { return Err("Message is too long (maximum 8,000 characters).".into()); }
+    let mut connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
+    connection.execute("INSERT OR IGNORE INTO conversations (id, title) VALUES ('main', 'JARVIS conversation')", [])
+        .map_err(|e| e.to_string())?;
+    connection.execute("INSERT INTO messages (conversation_id, role, content) VALUES ('main', 'user', ?1)", [text])
+        .map_err(|e| e.to_string())?;
+    let mut statement = connection.prepare(
+        "SELECT role, content FROM messages WHERE conversation_id='main' ORDER BY id DESC LIMIT 20"
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?;
+    let mut history = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    history.reverse();
+    drop(statement);
+    let transcript = history.iter().map(|(role, content)| {
+        format!("{}: {}", if role == "user" { "User" } else { "J.A.R.V.I.S." }, content)
+    }).collect::<Vec<_>>().join("\n");
+    drop(connection);
+    let answer = ask_gemini(&transcript).await?;
+    let connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
+    connection.execute("INSERT INTO messages (conversation_id, role, content) VALUES ('main', 'assistant', ?1)", [&answer])
+        .map_err(|e| e.to_string())?;
+    connection.execute("UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id='main'", [])
+        .map_err(|e| e.to_string())?;
+    Ok(ChatMessage { role: "assistant".into(), content: answer, created_at: "just now".into() })
+}
+
 #[tauri::command]
 fn hide_main_window(app: AppHandle) -> Result<(), String> {
     app.get_webview_window("main")
