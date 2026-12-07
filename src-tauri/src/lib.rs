@@ -26,6 +26,15 @@ struct SetupStatus {
     platform: &'static str,
 }
 
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatMessage {
+    role: String,
+    content: String,
+    created_at: String,
+}
+
 fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
