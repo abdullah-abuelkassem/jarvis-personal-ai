@@ -26,13 +26,12 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Generate Windows application icon
-        shell: pwsh
+      - name: Verify Tauri icons exist
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force -Path "src-tauri/icons" | Out-Null
-          $iconBase64 = "AAABAAEAQEAAAAAAIAATAwAAFgAAAIlQTkcNChoKAAAADUlIRFIAAABAAAAAQAgGAAAAqmlx3gAAAtpJREFUeJztW71ZIzEQFXxcvB3gADpw6sQlXOqcCo50I6dQweWklHCJ0+2AC1yCK4DgECxCGs2bH9n3WS+1dmbem5Gs34sfw/VrOGNcHjuAY+PsBbhq6ezmeWK3/ftz6RjJJy48xwCEcA1egrgIYEk8hbUQpgLUiCPBW9qiYCIAFaxFoJ721QLkgvMcwKz9iQVoTdzLv2gecGzyJX+SwReugNRJa+I5aGKCBLAgP2zGapvD0xa2K42NLYCGPId0CYgYkhhZAkjJ54hzCEm/CwGPFRaAQz4lIClpjS0k3qoAGvIa4lq73LjJv0H0b8WLfGoPHVMoHmQFINmPQVkT1/jixF+sgFMlP/dTq4R53KUqUO8ItSYfwRWhhmwX4GZf2udX07742265YNvh+qf4mOwJcsmvpj1JntsG9UvhmwDckR8t/RKp9YC1T4F2hZQfWQEWC51SRnfLRVgPITze3Yf1kC99pBooiOcBJWgGvt1yUezn1G8UNAOi67nAPHspufFlHx7v7kMI/6pgfCm3taiCEr4IgE57KVgHrbVXmhPAFSAp/7Ss59mPSKsg9x0FaTdw6QJeJeth1/1skJP9CG0VSHByh6M5ETzRVAAq+8dCMwEQ8i2r4OS6QGu43w9YTfuPKS+CWAV/Dk6BvcOlArxGbg+7sADohEOS/Yi4UOJAuj75IgBnC4kL62xp7ZWm+a5jQMzer98Pajs7g3hyEAlweNqGYTOGYTOSJbe9XRSnr6X1P7ftHJrlOSnAzfOkXhXG4FNynHm9VTeiuvO3QZBLGB0MUTLc9mj2XTZFERFqxJBdIe2WeAjEyRC6Nd76XIDru8ZDXQFWBxQorIQvCoDMCVqLYHk2yD4cpYykgXGCkwCxz43d9FxAc4Rdg0Zcike/IdLvCPVbYv2eYL8pqnWIOrWCRRyimaDVRWUNrJLQ3wv0FyP9zVB/NdbfDbpYzuDsXo7+Dzj7w9E31zYJEEExuJcAAAAASUVORK5CYII="
-          [System.IO.File]::WriteAllBytes("src-tauri/icons/icon.ico", [Convert]::FromBase64String($iconBase64))
-          if ((Get-Item "src-tauri/icons/icon.ico").Length -lt 100) { throw "Generated icon file is invalid." }
+          for f in icon.ico icon.icns icon.png 32x32.png 128x128.png "128x128@2x.png"; do
+            test -s "src-tauri/icons/$f" || { echo "::error::Missing src-tauri/icons/$f. Run: npx tauri icon app-icon.png and commit src-tauri/icons"; exit 1; }
+          done
 
       - name: Install frontend dependencies
         run: npm install
