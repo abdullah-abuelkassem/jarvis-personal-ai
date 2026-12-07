@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "icon": [],
     "windows": {
       "nsis": {
         "displayLanguageSelector": false,
