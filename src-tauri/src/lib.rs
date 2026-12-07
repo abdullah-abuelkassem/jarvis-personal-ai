@@ -347,7 +347,9 @@ pub fn run() {
             remove_gemini_api_key,
             initialize_local_database,
             complete_initial_setup,
-            test_gemini_connection,\n            get_chat_history,\n            send_chat_message,
+            test_gemini_connection,
+            get_chat_history,
+            send_chat_message,
             hide_main_window,
             quit_app
         ])
