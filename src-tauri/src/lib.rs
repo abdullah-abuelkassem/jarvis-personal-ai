@@ -22,6 +22,7 @@ struct BackendStatus {
 struct SetupStatus {
     api_key_configured: bool,
     database_ready: bool,
+    setup_complete: bool,
     platform: &'static str,
 }
 
@@ -98,9 +99,19 @@ fn get_setup_status(app: AppHandle) -> SetupStatus {
     let database_ready = database_path(&app)
         .map(|path| path.exists())
         .unwrap_or(false);
+    let setup_complete = Connection::open(database_path(&app).unwrap_or_default())
+        .ok()
+        .and_then(|connection| connection.query_row(
+            "SELECT value FROM app_settings WHERE key='setup_complete'",
+            [],
+            |row| row.get::<_, String>(0),
+        ).ok())
+        .map(|value| value == "true")
+        .unwrap_or(false);
     SetupStatus {
         api_key_configured,
         database_ready,
+        setup_complete,
         platform: std::env::consts::OS,
     }
 }
@@ -219,6 +230,7 @@ pub fn run() {
             save_gemini_api_key,
             remove_gemini_api_key,
             initialize_local_database,
+            complete_initial_setup,
             test_gemini_connection,\n            get_chat_history,\n            send_chat_message,
             hide_main_window,
             quit_app
