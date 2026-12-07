@@ -65,7 +65,7 @@ export default function App() {
     const value = input.trim();
     if (!value) return;
     setMessage(value);
-    setLogs(current => [{ time: timeLabel(new Date()), text: "Demo command received (not executed).", tone: "good" }, ...current].slice(0, 5));
+    setLogs(current => [{ time: timeLabel(new Date()), text: "Demo command received (not executed).", tone: "good" as const }, ...current].slice(0, 5));
     setInput("");
   };
 
