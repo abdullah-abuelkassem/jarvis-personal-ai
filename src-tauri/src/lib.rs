@@ -257,12 +257,10 @@ fn get_chat_history(app: AppHandle) -> Result<Vec<ChatMessage>, String> {
     Ok(messages)
 }
 
-#[tauri::command]
-async fn send_chat_message(app: AppHandle, message: String) -> Result<ChatMessage, String> {
-    let text = message.trim();
-    if text.is_empty() { return Err("Message cannot be empty.".into()); }
-    if text.chars().count() > 8000 { return Err("Message is too long (maximum 8,000 characters).".into()); }
-    let mut connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
+// SQLite work lives in plain synchronous helpers so that no rusqlite value
+// (Connection / Statement are not Send) is ever alive across an `.await`.
+fn store_user_message_and_build_transcript(app: &AppHandle, text: &str) -> Result<String, String> {
+    let connection = Connection::open(database_path(app)?).map_err(|e| e.to_string())?;
     connection.execute("INSERT OR IGNORE INTO conversations (id, title) VALUES ('main', 'JARVIS conversation')", [])
         .map_err(|e| e.to_string())?;
     connection.execute("INSERT INTO messages (conversation_id, role, content) VALUES ('main', 'user', ?1)", [text])
@@ -274,17 +272,28 @@ async fn send_chat_message(app: AppHandle, message: String) -> Result<ChatMessag
         .map_err(|e| e.to_string())?;
     let mut history = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     history.reverse();
-    drop(statement);
-    let transcript = history.iter().map(|(role, content)| {
+    Ok(history.iter().map(|(role, content)| {
         format!("{}: {}", if role == "user" { "User" } else { "J.A.R.V.I.S." }, content)
-    }).collect::<Vec<_>>().join("\n");
-    drop(connection);
-    let answer = ask_gemini(&transcript).await?;
-    let connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
-    connection.execute("INSERT INTO messages (conversation_id, role, content) VALUES ('main', 'assistant', ?1)", [&answer])
+    }).collect::<Vec<_>>().join("\n"))
+}
+
+fn store_assistant_message(app: &AppHandle, answer: &str) -> Result<(), String> {
+    let connection = Connection::open(database_path(app)?).map_err(|e| e.to_string())?;
+    connection.execute("INSERT INTO messages (conversation_id, role, content) VALUES ('main', 'assistant', ?1)", [answer])
         .map_err(|e| e.to_string())?;
     connection.execute("UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id='main'", [])
         .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn send_chat_message(app: AppHandle, message: String) -> Result<ChatMessage, String> {
+    let text = message.trim().to_string();
+    if text.is_empty() { return Err("Message cannot be empty.".into()); }
+    if text.chars().count() > 8000 { return Err("Message is too long (maximum 8,000 characters).".into()); }
+    let transcript = store_user_message_and_build_transcript(&app, &text)?;
+    let answer = ask_gemini(&transcript).await?;
+    store_assistant_message(&app, &answer)?;
     Ok(ChatMessage { role: "assistant".into(), content: answer, created_at: "just now".into() })
 }
 
