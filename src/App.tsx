@@ -40,7 +40,7 @@ export default function App() {
       .then(setBackend)
       .catch(() => setBackend(null));
     invoke<ChatMessage[]>("get_chat_history").then(setChatMessages).catch(() => undefined);
-    invoke<{ apiKeyConfigured: boolean }>("get_setup_status")
+    invoke<{ apiKeyConfigured: boolean; setupComplete: boolean }>("get_setup_status")
       .then(status => setShowSetup(!status.setupComplete))
       .catch(() => setShowSetup(true));
     const timer = window.setInterval(() => setClock(new Date()), 1000);
