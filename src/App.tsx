@@ -41,7 +41,7 @@ export default function App() {
       .catch(() => setBackend(null));
     invoke<ChatMessage[]>("get_chat_history").then(setChatMessages).catch(() => undefined);
     invoke<{ apiKeyConfigured: boolean }>("get_setup_status")
-      .then(status => setShowSetup(!status.apiKeyConfigured))
+      .then(status => setShowSetup(!status.setupComplete))
       .catch(() => setShowSetup(true));
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
@@ -56,6 +56,7 @@ export default function App() {
       await invoke("save_gemini_api_key", { apiKey });
       setSetupSuccess("Key stored securely. Testing Gemini connection...");
       const result = await invoke<string>("test_gemini_connection");
+      await invoke("complete_initial_setup");
       setSetupSuccess(result);
       setApiKey("");
       window.setTimeout(() => setShowSetup(false), 900);
@@ -98,7 +99,7 @@ export default function App() {
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
       <div className="grid-bg" />
-      {showSetup && <div className="setup-overlay"><section className="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title"><div className="setup-emblem"><KeyRound size={25}/></div><div className="setup-kicker">INITIAL CONFIGURATION / 01</div><h1 id="setup-title">Initialize J.A.R.V.I.S.</h1><p className="setup-copy">Connect your Google Gemini account. Your API key is stored in Windows Credential Manager and is never written to the project files.</p><label className="setup-label" htmlFor="gemini-key">GOOGLE GEMINI API KEY</label><div className="setup-key-field"><input id="gemini-key" type={showApiKey ? "text" : "password"} value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="Paste your API key here" autoComplete="off" spellCheck={false}/><button type="button" onClick={() => setShowApiKey(value => !value)} aria-label={showApiKey ? "Hide API key" : "Show API key"}>{showApiKey ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div>{setupError && <div className="setup-error">{setupError}</div>}{setupSuccess && <div className="setup-success"><CheckCircle2 size={15}/>{setupSuccess}</div>}<button className="setup-primary" onClick={handleSetup} disabled={setupBusy}>{setupBusy ? "VERIFYING CONNECTION..." : "SAVE KEY & TEST CONNECTION"}</button><button className="setup-secondary" onClick={() => setShowSetup(false)} disabled={setupBusy}>CONTINUE OFFLINE FOR NOW</button><div className="setup-footnote">The key stays on this Windows device. Do not share it with anyone.</div></section></div>}
+      {showSetup && <div className="setup-overlay"><section className="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title"><div className="setup-emblem"><KeyRound size={25}/></div><div className="setup-kicker">INITIAL CONFIGURATION / 01</div><h1 id="setup-title">Initialize J.A.R.V.I.S.</h1><p className="setup-copy">Connect your Google Gemini account. Your API key is stored in Windows Credential Manager and is never written to the project files.</p><label className="setup-label" htmlFor="gemini-key">GOOGLE GEMINI API KEY</label><div className="setup-key-field"><input id="gemini-key" type={showApiKey ? "text" : "password"} value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="Paste your API key here" autoComplete="off" spellCheck={false}/><button type="button" onClick={() => setShowApiKey(value => !value)} aria-label={showApiKey ? "Hide API key" : "Show API key"}>{showApiKey ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div>{setupError && <div className="setup-error">{setupError}</div>}{setupSuccess && <div className="setup-success"><CheckCircle2 size={15}/>{setupSuccess}</div>}<button className="setup-primary" onClick={handleSetup} disabled={setupBusy}>{setupBusy ? "VERIFYING CONNECTION..." : "SAVE KEY & TEST CONNECTION"}</button><button className="setup-secondary" onClick={() => { void invoke("complete_initial_setup").then(() => setShowSetup(false)).catch(error => setSetupError(String(error))); }} disabled={setupBusy}>CONTINUE OFFLINE FOR NOW</button><div className="setup-footnote">The key stays on this Windows device. Do not share it with anyone.</div></section></div>}
       <header className="topbar" onMouseDown={event => { if (event.button === 0 && !(event.target as HTMLElement).closest("button")) void currentWindow.startDragging(); }}>
         <div className="brand">
           <div className="brand-mark"><span>J</span><i /></div>
