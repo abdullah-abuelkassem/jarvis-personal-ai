@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity, AudioLines, Cpu, Database, HardDrive, ShieldCheck,
-  Signal, Wifi, Zap, CircleDot
+  Signal, Wifi, Zap, CircleDot, Send, Mic, X
 } from "lucide-react";
 
 type BackendStatus = { app: string; platform: string; ready: boolean };
@@ -14,6 +14,8 @@ function timeLabel(date: Date) {
 
 export default function App() {
   const [backend, setBackend] = useState<BackendStatus | null>(null);
+  const [input, setInput] = useState("");
+  const [message, setMessage] = useState("");
   const [clock, setClock] = useState(() => new Date());
   const [logs, setLogs] = useState<LogItem[]>([
     { time: "SYSTEM", text: "JARVIS interface initialized.", tone: "good" },
@@ -28,6 +30,14 @@ export default function App() {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const submit = () => {
+    const value = input.trim();
+    if (!value) return;
+    setMessage(value);
+    setLogs(current => [{ time: timeLabel(new Date()), text: "Demo command received (not executed).", tone: "good" }, ...current].slice(0, 5));
+    setInput("");
+  };
 
   const addLocalLog = () => {
     const entry = { time: timeLabel(new Date()), text: "Local interface is responsive.", tone: "good" as const };
@@ -116,6 +126,12 @@ export default function App() {
         </aside>
       </section>
 
+      <form className="command-dock" onSubmit={event => { event.preventDefault(); submit(); }}>
+        <button className="mic-button" type="button" title="Voice input will be added in a later phase" disabled><Mic size={17}/></button>
+        <div className="command-input"><span className="prompt-mark">›</span><input value={input} onChange={event => setInput(event.target.value)} placeholder="Type a command... (demo only)" aria-label="Command input"/><span className="input-state">LOCAL</span></div>
+        <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Submit demo command"><Send size={17}/></button>
+      </form>
+      {message && <div className="toast"><b>DEMO COMMAND RECEIVED</b><span>{message}</span><small>This is a visual test only. JARVIS has not executed the command.</small><button type="button" onClick={() => setMessage("")}><X size={13}/> CLOSE</button></div>}
       <footer className="bottom-bar">
         <div className="bottom-left"><span className="bottom-led" /> ALL LOCAL SYSTEMS NOMINAL</div>
         <div className="bottom-center">J.A.R.V.I.S. <span>—</span> PERSONAL AI</div>
