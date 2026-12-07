@@ -45,3 +45,26 @@
 .setup-footnote{margin-top:16px;text-align:center;font-size:8px;color:#557c8a;line-height:1.5}
 @media(max-width:1050px){.window-actions{gap:1px;margin-left:8px}.window-action{width:29px}.settings-action{margin-right:3px}}
 @media(max-width:820px){.clock{display:none}.window-actions{opacity:1;transform:none;pointer-events:auto}.topbar{gap:8px}.setup-card{padding:25px}}
+
+
+.chat-panel{position:fixed;z-index:8;left:50%;bottom:104px;transform:translateX(-50%);width:min(720px,calc(100vw - 48px));max-height:min(52vh,480px);display:flex;flex-direction:column;background:#061723f5;border:1px solid #28677e;box-shadow:0 18px 65px #000b,0 0 35px #0a9db522;backdrop-filter:blur(14px)}
+.chat-panel-header{height:48px;flex:0 0 48px;display:flex;align-items:center;justify-content:space-between;padding:0 15px;border-bottom:1px solid #1c4a5d}
+.chat-panel-header>div{display:grid;grid-template-columns:8px auto;column-gap:9px;align-items:center}
+.chat-panel-header b{font-size:8px;letter-spacing:1.5px;color:#a9e9f5}
+.chat-panel-header small{grid-column:2;font-size:7px;letter-spacing:1.2px;color:#5d91a2;margin-top:4px}
+.chat-panel-header>button{width:30px;height:30px;display:grid;place-items:center;border:1px solid transparent;background:transparent;color:#75aaba;cursor:pointer}
+.chat-panel-header>button:hover{border-color:#28677e;background:#0b2a3a;color:#d8faff}
+.chat-live-dot{width:6px;height:6px;border-radius:50%;background:#61e1ba;box-shadow:0 0 9px #61e1ba}
+.chat-messages{padding:15px;overflow-y:auto;display:flex;flex-direction:column;gap:13px}
+.chat-message{max-width:92%;padding:10px 13px;border-left:2px solid #2c8299;background:#091f2d}
+.chat-message>span{font-size:7px;letter-spacing:1.5px;color:#69c5d8}
+.chat-message p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.65;color:#c5e6ed}
+.user-message{align-self:flex-end;border-left:0;border-right:2px solid #3d9b8c;background:#0a292d}
+.user-message>span{display:block;text-align:right;color:#75d8bd}
+.assistant-message{align-self:flex-start}
+.chat-empty{font-size:10px;color:#6b95a5;text-align:center;padding:20px}
+.chat-error{padding:10px;border:1px solid #7e3a48;background:#351a22;color:#ffb1b8;font-size:10px;line-height:1.5}
+.typing-indicator{color:#75d8ed!important}
+.typing-indicator span{animation:typing 1s infinite}.typing-indicator span:nth-child(2){animation-delay:.2s}.typing-indicator span:nth-child(3){animation-delay:.4s}
+@keyframes typing{0%,60%,100%{opacity:.25}30%{opacity:1}}
+@media(max-width:820px){.chat-panel{bottom:100px;width:calc(100vw - 30px);max-height:48vh}}
