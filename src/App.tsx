@@ -8,6 +8,7 @@ import {
 
 type BackendStatus = { app: string; platform: string; ready: boolean };
 type LogItem = { time: string; text: string; tone?: "good" | "muted" };
+type ChatMessage = { role: string; content: string; createdAt?: string };
 const currentWindow = getCurrentWindow();
 
 function timeLabel(date: Date) {
@@ -23,7 +24,10 @@ export default function App() {
   const [setupError, setSetupError] = useState("");
   const [setupSuccess, setSetupSuccess] = useState("");
   const [input, setInput] = useState("");
-  const [message, setMessage] = useState("");
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState("");
   const [clock, setClock] = useState(() => new Date());
   const [logs, setLogs] = useState<LogItem[]>([
     { time: "SYSTEM", text: "JARVIS interface initialized.", tone: "good" },
@@ -35,6 +39,7 @@ export default function App() {
     invoke<BackendStatus>("get_backend_status")
       .then(setBackend)
       .catch(() => setBackend(null));
+    invoke<ChatMessage[]>("get_chat_history").then(setChatMessages).catch(() => undefined);
     invoke<{ apiKeyConfigured: boolean }>("get_setup_status")
       .then(status => setShowSetup(!status.apiKeyConfigured))
       .catch(() => setShowSetup(true));
@@ -61,12 +66,26 @@ export default function App() {
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     const value = input.trim();
-    if (!value) return;
-    setMessage(value);
-    setLogs(current => [{ time: timeLabel(new Date()), text: "Demo command received (not executed).", tone: "good" as const }, ...current].slice(0, 5));
+    if (!value || sending) return;
     setInput("");
+    setChatOpen(true);
+    setChatError("");
+    setSending(true);
+    setChatMessages(current => [...current, { role: "user", content: value }]);
+    setLogs(current => [{ time: timeLabel(new Date()), text: "Sending message to Gemini.", tone: "good" as const }, ...current].slice(0, 5));
+    try {
+      const reply = await invoke<ChatMessage>("send_chat_message", { message: value });
+      setChatMessages(current => [...current, reply]);
+      setLogs(current => [{ time: timeLabel(new Date()), text: "Gemini response received.", tone: "good" as const }, ...current].slice(0, 5));
+    } catch (error) {
+      const detail = String(error);
+      setChatError(detail);
+      setLogs(current => [{ time: timeLabel(new Date()), text: "Gemini request failed.", tone: "muted" as const }, ...current].slice(0, 5));
+    } finally {
+      setSending(false);
+    }
   };
 
   const addLocalLog = () => {
@@ -158,12 +177,13 @@ export default function App() {
         </aside>
       </section>
 
+      {chatOpen && <section className="chat-panel"><header className="chat-panel-header"><div><span className="chat-live-dot"/><b>J.A.R.V.I.S. CONVERSATION</b><small>GEMINI · LOCAL HISTORY</small></div><button type="button" onClick={() => setChatOpen(false)} aria-label="Close conversation"><X size={16}/></button></header><div className="chat-messages">{chatMessages.length === 0 && <p className="chat-empty">Your conversation starts here.</p>}{chatMessages.map((item, index) => <article className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"} key={index}><span>{item.role === "user" ? "YOU" : "J.A.R.V.I.S."}</span><p>{item.content}</p></article>)}{sending && <article className="chat-message assistant-message"><span>J.A.R.V.I.S.</span><p className="typing-indicator">Thinking<span>.</span><span>.</span><span>.</span></p></article>}{chatError && <div className="chat-error">{chatError}</div>}</div></section>}
       <form className="command-dock" onSubmit={event => { event.preventDefault(); submit(); }}>
         <button className="mic-button" type="button" title="Voice input will be added in a later phase" disabled><Mic size={17}/></button>
-        <div className="command-input"><span className="prompt-mark">›</span><input value={input} onChange={event => setInput(event.target.value)} placeholder="Type a command... (demo only)" aria-label="Command input"/><span className="input-state">LOCAL</span></div>
+        <div className="command-input"><span className="prompt-mark">›</span><input value={input} onChange={event => setInput(event.target.value)} placeholder="Message J.A.R.V.I.S..." aria-label="Command input"/><span className="input-state">AI LINK</span></div>
         <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Submit demo command"><Send size={17}/></button>
       </form>
-      {message && <div className="toast"><b>DEMO COMMAND RECEIVED</b><span>{message}</span><small>This is a visual test only. JARVIS has not executed the command.</small><button type="button" onClick={() => setMessage("")}><X size={13}/> CLOSE</button></div>}
+
       <footer className="bottom-bar">
         <div className="bottom-left"><span className="bottom-led" /> ALL LOCAL SYSTEMS NOMINAL</div>
         <div className="bottom-center">J.A.R.V.I.S. <span>—</span> PERSONAL AI</div>
