@@ -164,7 +164,8 @@ async fn test_gemini_connection() -> Result<String, String> {
         .header("x-goog-api-key", api_key)
         .json(&serde_json::json!({
             "model": "gemini-3.8-flash",
-            "input": "Reply with exactly: JARVIS connection successful."
+            "input": "Reply with exactly: JARVIS connection successful.",
+            "store": false
         }))
         .send()
         .await
@@ -224,7 +225,8 @@ async fn ask_gemini(input: &str) -> Result<String, String> {
         .json(&serde_json::json!({
             "model": "gemini-3.8-flash",
             "input": input,
-            "system_instruction": "You are J.A.R.V.I.S., a helpful personal AI assistant. Reply in the user's language. Be honest: do not claim to control the computer or perform actions; no desktop tools are connected yet."
+            "system_instruction": "You are J.A.R.V.I.S., a helpful personal AI assistant. Reply in the user's language. Be honest: do not claim to control the computer or perform actions; no desktop tools are connected yet.",
+            "store": false
         }))
         .send().await
         .map_err(|e| format!("Could not reach Gemini. Check your internet connection: {e}"))?;
