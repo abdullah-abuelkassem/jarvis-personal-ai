@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity, AudioLines, Cpu, Database, HardDrive, ShieldCheck,
@@ -86,7 +86,7 @@ export default function App() {
           <div className="core-state"><span className="state-led" /> SYSTEM <strong>STANDBY</strong></div>
           <p className="core-subtitle">Awaiting initialization of intelligence modules</p>
           <div className="waveform" aria-label="Decorative idle waveform">
-            {Array.from({ length: 48 }, (_, i) => <span key={i} style={{ "--bar": String(7 + ((i * 13) % 24)) } as React.CSSProperties} />)}
+            {Array.from({ length: 48 }, (_, i) => <span key={i} style={{ "--bar": String(7 + ((i * 13) % 24)) } as CSSProperties} />)}
           </div>
           <div className="core-footnote"><AudioLines size={13}/> AUDIO INTERFACE NOT YET CONFIGURED</div>
           <button className="diagnostic-button" onClick={addLocalLog}><Zap size={13}/> TEST LOCAL INTERFACE</button>
